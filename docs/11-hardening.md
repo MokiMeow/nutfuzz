@@ -131,6 +131,8 @@ fingerprint hashes the matched CLI edge/corpus summary, finding iteration,
 signature, and rendered original input. It is a comparison record, not a new
 crash identity or a cryptographic guarantee about target behavior.
 
+## Offline timing reports
+
 Run `python scripts/summarize-coverage.py` to rebuild the recorder table from
 the checked-in CSV with Python 3. Each row shows the paired sample count,
 median times, and dense median divided by adaptive median. The command only
@@ -161,6 +163,13 @@ python scripts/summarize-coverage.py --compare baseline.csv candidate.csv --max-
 The files must contain the same workloads, seeds, trace dimensions and run
 counts. Each file needs a complete trial grid. `--allow-unequal-samples`
 permits different trial counts between files when both grids are complete.
+Use the following header. The last column records the adaptive recorder's
+timing under its historical name.
+
+```csv
+workload,seed,hits,edges,runs,sample,dense_ns_per_run,sparse_ns_per_run
+```
+
 The comparison treats the recordings as independent. It divides the candidate
 adaptive median by the baseline adaptive median for each seed, takes the median
 of those ratios, then converts it to percentage change. Positive means slower.

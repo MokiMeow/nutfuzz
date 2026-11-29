@@ -84,6 +84,19 @@ universal fuzzing-speed claim. Dense workloads use a bounded fallback.
 
 See [methodology, raw samples, and limitations](docs/11-hardening.md#measurements-on-2026-11-07).
 
+### Offline timing reports
+
+Inspect the checked-in timing capture or compare two compatible recordings
+using Python 3. Both commands read existing files and work offline.
+
+```sh
+python scripts/summarize-coverage.py --paired
+python scripts/summarize-coverage.py --compare baseline.csv candidate.csv --max-regression-percent 5 --json
+```
+
+The [timing report guide](docs/11-hardening.md#offline-timing-reports) covers
+required CSV fields, environment manifests, and gate exit codes.
+
 ## Features
 
 - Deterministic xorshift64* random generator and replayable campaign seeds.
