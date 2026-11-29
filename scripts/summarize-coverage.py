@@ -11,6 +11,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException, InvalidOperation
 from fractions import Fraction
+from itertools import chain
 from pathlib import Path
 from statistics import median
 
@@ -51,7 +52,11 @@ def read_timings(source, digest=None):
     timings = defaultdict(dict)
     with source.open(encoding="utf-8", newline="") as stream:
         lines = stream if digest is None else hash_lines(stream, digest)
-        rows = csv.reader(lines, strict=True)
+        # Hash the original first line before removing its optional UTF-8 signature.
+        first_line = next(lines, "")
+        if first_line.startswith("\ufeff"):
+            first_line = first_line[1:]
+        rows = csv.reader(chain((first_line,), lines), strict=True)
         if next(rows, None) != FIELDS:
             raise ValueError("unexpected coverage CSV header")
         for row in rows:

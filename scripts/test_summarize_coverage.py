@@ -130,6 +130,25 @@ class CoverageReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid timing row"):
             REPORT["read_timings"](fixture)
 
+    def test_bom_and_quoted_csv_header_preserve_the_exact_receipt_hash(self):
+        plain = f"{HEADER}\ndense,42,12,11,100,0,100,10\n"
+        quoted_header = ",".join(f'"{field}"' for field in REPORT["FIELDS"])
+        spreadsheet = f'{quoted_header}\r\n"dense",42,12,11,100,0,100,10\r\n'
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory) / "baseline.csv"
+            candidate = Path(directory) / "candidate.csv"
+            baseline.write_bytes(plain.encode("utf-8"))
+            candidate_bytes = spreadsheet.encode("utf-8-sig")
+            candidate.write_bytes(candidate_bytes)
+            result = subprocess.run([
+                sys.executable, str(SCRIPT), "--compare", str(baseline), str(candidate),
+                "--json", "--max-regression-percent", "0",
+            ], capture_output=True, text=True)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            receipt = json.loads(result.stdout)
+            self.assertEqual(receipt["candidate_sha256"], hashlib.sha256(candidate_bytes).hexdigest())
+            self.assertEqual(receipt["workloads"][0]["time_change_percent_fraction"], "0/1")
+
     def test_even_trial_midpoint_keeps_precision_beyond_decimal_context(self):
         read = REPORT["read_timings"]
         baseline = read(Fixture(

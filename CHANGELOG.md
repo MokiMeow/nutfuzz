@@ -25,6 +25,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Compare slowdown limits with exact fractions to avoid false failures at equality.
 - Preserve 64-bit seed identifiers in JSON comparison receipts.
+- Accept the UTF-8 byte order mark in timing CSVs and preserve it in receipt hashes.
 - Enforce one deadline over complete forkserver handshakes and request/reply
   exchanges, including partial frames, slow peers, and blocked writes.
 - Discard and reap failed forkserver handshakes before attempting recovery.

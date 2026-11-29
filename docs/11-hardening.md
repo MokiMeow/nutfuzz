@@ -165,6 +165,8 @@ counts. Each file needs a complete trial grid. `--allow-unequal-samples`
 permits different trial counts between files when both grids are complete.
 Use the following header. The last column records the adaptive recorder's
 timing under its historical name.
+UTF-8 files may include a byte order mark. The receipt hash still includes
+the original mark and line endings.
 
 ```csv
 workload,seed,hits,edges,runs,sample,dense_ns_per_run,sparse_ns_per_run
