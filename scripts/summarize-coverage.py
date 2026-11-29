@@ -10,6 +10,7 @@ import sys
 from collections import defaultdict
 from dataclasses import dataclass
 from decimal import Decimal, DecimalException, InvalidOperation
+from fractions import Fraction
 from pathlib import Path
 from statistics import median
 
@@ -24,6 +25,14 @@ FIELDS = [
     "dense_ns_per_run",
     "sparse_ns_per_run",
 ]
+
+
+def measurable_decimal(value):
+    if not value.is_finite():
+        return False
+    parts = value.as_tuple()
+    # Bound the integer sizes needed for exact ratio arithmetic.
+    return len(parts.digits) <= 128 and abs(parts.exponent) <= 128
 
 
 @dataclass
@@ -60,7 +69,7 @@ def read_timings(source, digest=None):
                 or min(seed, hits, edges, sample) < 0
                 or edges > hits
                 or runs <= 0
-                or not all(value.is_finite() and value > 0 for value in (dense, adaptive))
+                or not all(measurable_decimal(value) and value > 0 for value in (dense, adaptive))
             ):
                 raise ValueError(f"line {rows.line_num}: invalid timing row")
             config = (hits, edges, runs)
@@ -154,7 +163,7 @@ def print_audit(summary):
 
 @dataclass(frozen=True)
 class WorkloadChange:
-    percent: Decimal
+    percent: Fraction
     seeds: dict
 
 
@@ -176,8 +185,8 @@ def compare_recordings(baseline, candidate, allow_unequal_samples):
             new = new_groups[seed]
             if old.settings != new.settings:
                 raise ValueError(f"{workload}, seed {seed}: trace or run settings differ")
-            old_median = median(adaptive for _, adaptive in old.samples.values())
-            new_median = median(adaptive for _, adaptive in new.samples.values())
+            old_median = median(Fraction(adaptive) for _, adaptive in old.samples.values())
+            new_median = median(Fraction(adaptive) for _, adaptive in new.samples.values())
             seed_changes[seed] = (new_median / old_median - 1) * 100
         percentages[workload] = WorkloadChange(median(seed_changes.values()), seed_changes)
     return baseline_count, candidate_count, percentages
@@ -188,8 +197,8 @@ def regression_limit(text):
         value = Decimal(text)
     except InvalidOperation as error:
         raise argparse.ArgumentTypeError("expected a nonnegative percentage") from error
-    if not value.is_finite() or value < 0:
-        raise argparse.ArgumentTypeError("expected a nonnegative percentage")
+    if not measurable_decimal(value) or value < 0:
+        raise argparse.ArgumentTypeError("expected a nonnegative percentage with at most 128 digits")
     return value
 
 
@@ -223,6 +232,14 @@ def read_manifest(path, role, digest):
     return environment
 
 
+def display_percent(value):
+    return Decimal(value.numerator) / Decimal(value.denominator)
+
+
+def exact_percent(value):
+    return f"{value.numerator}/{value.denominator}"
+
+
 def run_comparison(args):
     baseline_path, candidate_path = args.compare
     hash_inputs = args.json or args.manifest is not None
@@ -241,14 +258,16 @@ def run_comparison(args):
     )
     limit = args.max_regression_percent
     seed_limit = args.max_seed_regression_percent
+    exact_limit = Fraction(limit) if limit is not None else None
+    exact_seed_limit = Fraction(seed_limit) if seed_limit is not None else None
     failures = {
         name for name, change in changes.items()
-        if limit is not None and change.percent > limit
+        if exact_limit is not None and change.percent > exact_limit
     }
     failing_seeds = {
         (name, seed) for name, change in changes.items()
         for seed, percent in change.seeds.items()
-        if seed_limit is not None and percent > seed_limit
+        if exact_seed_limit is not None and percent > exact_seed_limit
     }
     failed = bool(failures or failing_seeds)
     if args.json:
@@ -265,12 +284,14 @@ def run_comparison(args):
             "workloads": [
                 {
                     "name": name,
-                    "time_change_percent": str(change.percent),
+                    "time_change_percent": str(display_percent(change.percent)),
+                    "time_change_percent_fraction": exact_percent(change.percent),
                     "over_limit": name in failures if limit is not None else None,
                     "seeds": [
                         {
                             "seed": seed,
-                            "time_change_percent": str(percent),
+                            "time_change_percent": str(display_percent(percent)),
+                            "time_change_percent_fraction": exact_percent(percent),
                             "over_limit": (
                                 (name, seed) in failing_seeds if seed_limit is not None else None
                             ),
@@ -286,10 +307,10 @@ def run_comparison(args):
         print(f"{'Workload':<10} {'Time change':>15}")
         for workload, change in changes.items():
             result = " FAIL" if workload in failures else ""
-            print(f"{workload:<10} {change.percent:>+14,.2f}%{result}")
+            print(f"{workload:<10} {display_percent(change.percent):>+14,.2f}%{result}")
             for seed, percent in change.seeds.items():
                 if (workload, seed) in failing_seeds:
-                    print(f"  seed {seed}: {percent:+,.2f}% FAIL")
+                    print(f"  seed {seed}: {display_percent(percent):+,.2f}% FAIL")
     return 3 if failed else 0
 
 

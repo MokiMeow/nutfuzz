@@ -169,9 +169,13 @@ workload exits 3. Without a limit the command reports changes without gating.
 
 Add `--json` to emit a versioned comparison receipt with SHA-256 hashes of
 the exact input CSV bytes, both trial counts, the threshold, and the result
-for each workload. Percentages use decimal strings so consumers retain the
-precision used for the gate. A failed gate still emits the receipt and exits
-3. Without a limit the gate fields are null.
+for each workload. Gates compare exact fractions, so a change equal to the
+limit passes even when an intermediate ratio has a repeating decimal.
+The receipt provides a decimal display value and an exact
+`time_change_percent_fraction` string in `numerator/denominator` form. A
+failed gate still emits the receipt and exits 3. Without a limit the gate
+fields are null. Numeric fields accept up to 128 decimal digits and an
+absolute decimal exponent of at most 128.
 
 `--max-seed-regression-percent` adds a separate gate for each seed's median
 change. It can catch a slowdown in one seed even when the workload median

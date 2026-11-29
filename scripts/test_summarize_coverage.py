@@ -7,6 +7,7 @@ import sys
 import tempfile
 import unittest
 from decimal import Decimal
+from fractions import Fraction
 from pathlib import Path
 
 
@@ -109,6 +110,26 @@ class CoverageReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "trace or run settings differ"):
             REPORT["compare_recordings"](baseline, candidate, False)
 
+    def test_threshold_equality_uses_exact_rational_statistics(self):
+        read = REPORT["read_timings"]
+        baseline = read(Fixture(
+            "dense,0,12,11,100,0,100,7",
+            "dense,1,12,11,100,0,100,70",
+        ))
+        candidate = read(Fixture(
+            "dense,0,12,11,100,0,100,6",
+            "dense,1,12,11,100,0,100,87",
+        ))
+        _, _, changes = REPORT["compare_recordings"](baseline, candidate, False)
+        self.assertEqual(changes["dense"].percent, Fraction(5))
+        self.assertEqual(changes["dense"].seeds[0], Fraction(-100, 7))
+        self.assertEqual(changes["dense"].seeds[1], Fraction(170, 7))
+
+    def test_extreme_timing_exponent_rejected_before_exact_arithmetic(self):
+        fixture = Fixture("dense,0,12,11,100,0,100,1e999999999")
+        with self.assertRaisesRegex(ValueError, "invalid timing row"):
+            REPORT["read_timings"](fixture)
+
     def test_gate_exit_codes(self):
         with tempfile.TemporaryDirectory() as directory:
             baseline = Path(directory) / "baseline.csv"
@@ -144,6 +165,7 @@ class CoverageReportTests(unittest.TestCase):
             self.assertEqual(receipt["max_regression_percent"], "0.0009")
             row, = receipt["workloads"]
             self.assertEqual(Decimal(row["time_change_percent"]), Decimal("0.01"))
+            self.assertEqual(row["time_change_percent_fraction"], "1/100")
             self.assertTrue(row["over_limit"])
 
     def test_seed_gate_detects_regression_hidden_by_workload_median(self):

@@ -19,6 +19,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- Compare slowdown limits with exact fractions to avoid false failures at equality.
+
 - Enforce one deadline over complete forkserver handshakes and request/reply
   exchanges, including partial frames, slow peers, and blocked writes.
 - Discard and reap failed forkserver handshakes before attempting recovery.
