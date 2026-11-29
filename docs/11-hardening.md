@@ -198,8 +198,8 @@ improves. The JSON receipt includes every seed's result. Either limit can
 fail the run, and both are optional.
 
 To check the benchmark environment under which two recordings were made,
-pass `--manifest baseline.json candidate.json` with `--compare`. Each
-manifest has the following fields:
+pass `--manifest baseline.json candidate.json` with `--compare`. Write the
+manifest as UTF-8, with an optional byte order mark, using these fields.
 
 ```json
 {

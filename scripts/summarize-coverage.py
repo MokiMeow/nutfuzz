@@ -228,7 +228,7 @@ def unique_json_object(items):
 
 
 def read_manifest(path, role, digest):
-    with path.open(encoding="utf-8") as stream:
+    with path.open(encoding="utf-8-sig") as stream:
         manifest = json.load(stream, object_pairs_hook=unique_json_object)
     if (not isinstance(manifest, dict) or type(manifest.get("schema_version")) is not int
             or manifest["schema_version"] != 1):

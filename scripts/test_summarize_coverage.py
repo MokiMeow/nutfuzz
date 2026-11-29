@@ -239,7 +239,7 @@ class CoverageReportTests(unittest.TestCase):
                 },
             }
             baseline.write_text(json.dumps(manifest), encoding="utf-8", newline="")
-            candidate.write_text(json.dumps(manifest), encoding="utf-8", newline="")
+            candidate.write_text(json.dumps(manifest), encoding="utf-8-sig", newline="")
             command = [sys.executable, str(SCRIPT), "--compare", str(recording), str(recording),
                        "--manifest", str(baseline), str(candidate), "--json"]
             matched = subprocess.run(command, capture_output=True, text=True, check=False)
