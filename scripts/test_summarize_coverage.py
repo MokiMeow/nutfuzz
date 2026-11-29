@@ -85,7 +85,8 @@ class CoverageReportTests(unittest.TestCase):
             "dense,42,12,11,100,0,100,50",
             "dense,42,12,11,100,1,100,10",
         ))
-        self.assertEqual(compare(baseline, candidate, False), (2, 2, {"dense": Decimal(50)}))
+        old, new, changes = compare(baseline, candidate, False)
+        self.assertEqual((old, new, changes["dense"].percent), (2, 2, Decimal(50)))
 
     def test_unequal_trials_are_opt_in_and_must_be_complete(self):
         read = REPORT["read_timings"]
@@ -95,7 +96,8 @@ class CoverageReportTests(unittest.TestCase):
         candidate = read(Fixture(first, "dense,42,12,11,100,1,100,20"))
         with self.assertRaisesRegex(ValueError, "trial counts differ"):
             compare(baseline, candidate, False)
-        self.assertEqual(compare(baseline, candidate, True), (1, 2, {"dense": Decimal(50)}))
+        old, new, changes = compare(baseline, candidate, True)
+        self.assertEqual((old, new, changes["dense"].percent), (1, 2, Decimal(50)))
         incomplete = read(Fixture(first, "dense,42,12,11,100,2,100,20"))
         with self.assertRaisesRegex(ValueError, "incomplete or unequal sample set"):
             compare(baseline, incomplete, True)
@@ -143,6 +145,28 @@ class CoverageReportTests(unittest.TestCase):
             row, = receipt["workloads"]
             self.assertEqual(Decimal(row["time_change_percent"]), Decimal("0.01"))
             self.assertTrue(row["over_limit"])
+
+    def test_seed_gate_detects_regression_hidden_by_workload_median(self):
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory) / "baseline.csv"
+            candidate = Path(directory) / "candidate.csv"
+            for path, timings in ((baseline, (10, 10, 10)), (candidate, (9, 9, 30))):
+                rows = [f"dense,{seed},12,11,100,0,100,{time}" for seed, time in enumerate(timings)]
+                with path.open("w", encoding="utf-8", newline="") as stream:
+                    stream.write(Fixture(*rows).content)
+            command = [sys.executable, str(SCRIPT), "--compare", str(baseline), str(candidate),
+                       "--json", "--max-regression-percent", "0", "--max-seed-regression-percent", "50"]
+            report = subprocess.run(command, capture_output=True, text=True, check=False)
+            self.assertEqual(report.returncode, 3, report.stderr)
+            receipt = json.loads(report.stdout)
+            row, = receipt["workloads"]
+            self.assertEqual(Decimal(row["time_change_percent"]), Decimal("-10"))
+            self.assertFalse(row["over_limit"])
+            self.assertEqual(receipt["max_seed_regression_percent"], "50")
+            failures = [result for result in row["seeds"] if result["over_limit"]]
+            self.assertEqual(len(failures), 1)
+            self.assertEqual(failures[0]["seed"], 2)
+            self.assertEqual(Decimal(failures[0]["time_change_percent"]), Decimal("200"))
 
 
 if __name__ == "__main__":

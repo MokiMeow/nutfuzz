@@ -172,3 +172,8 @@ the exact input CSV bytes, both trial counts, the threshold, and the result
 for each workload. Percentages use decimal strings so consumers retain the
 precision used for the gate. A failed gate still emits the receipt and exits
 3. Without a limit the gate fields are null.
+
+`--max-seed-regression-percent` adds a separate gate for each seed's median
+change. It can catch a slowdown in one seed even when the workload median
+improves. The JSON receipt includes every seed's result. Either limit can
+fail the run, and both are optional.

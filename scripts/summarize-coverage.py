@@ -151,6 +151,12 @@ def print_audit(summary):
         )
 
 
+@dataclass(frozen=True)
+class WorkloadChange:
+    percent: Decimal
+    seeds: dict
+
+
 def compare_recordings(baseline, candidate, allow_unequal_samples):
     baseline_count = validate_grid(baseline)
     candidate_count = validate_grid(candidate)
@@ -164,15 +170,15 @@ def compare_recordings(baseline, candidate, allow_unequal_samples):
         new_groups = candidate[workload]
         if set(old_groups) != set(new_groups):
             raise ValueError(f"{workload}: seed sets differ between recordings")
-        ratios = []
+        seed_changes = {}
         for seed, old in sorted(old_groups.items()):
             new = new_groups[seed]
             if old.settings != new.settings:
                 raise ValueError(f"{workload}, seed {seed}: trace or run settings differ")
             old_median = median(adaptive for _, adaptive in old.samples.values())
             new_median = median(adaptive for _, adaptive in new.samples.values())
-            ratios.append(new_median / old_median)
-        percentages[workload] = (median(ratios) - 1) * 100
+            seed_changes[seed] = (new_median / old_median - 1) * 100
+        percentages[workload] = WorkloadChange(median(seed_changes.values()), seed_changes)
     return baseline_count, candidate_count, percentages
 
 
@@ -196,8 +202,17 @@ def run_comparison(args):
         baseline, candidate, args.allow_unequal_samples
     )
     limit = args.max_regression_percent
-    failures = {name for name, change in changes.items() if limit is not None and change > limit}
-    failed = bool(failures)
+    seed_limit = args.max_seed_regression_percent
+    failures = {
+        name for name, change in changes.items()
+        if limit is not None and change.percent > limit
+    }
+    failing_seeds = {
+        (name, seed) for name, change in changes.items()
+        for seed, percent in change.seeds.items()
+        if seed_limit is not None and percent > seed_limit
+    }
+    failed = bool(failures or failing_seeds)
     if args.json:
         print(json.dumps({
             "schema_version": 1,
@@ -206,12 +221,23 @@ def run_comparison(args):
             "baseline_trials_per_seed": old_count,
             "candidate_trials_per_seed": new_count,
             "max_regression_percent": str(limit) if limit is not None else None,
-            "passed": not failed if limit is not None else None,
+            "max_seed_regression_percent": str(seed_limit) if seed_limit is not None else None,
+            "passed": not failed if limit is not None or seed_limit is not None else None,
             "workloads": [
                 {
                     "name": name,
-                    "time_change_percent": str(change),
+                    "time_change_percent": str(change.percent),
                     "over_limit": name in failures if limit is not None else None,
+                    "seeds": [
+                        {
+                            "seed": seed,
+                            "time_change_percent": str(percent),
+                            "over_limit": (
+                                (name, seed) in failing_seeds if seed_limit is not None else None
+                            ),
+                        }
+                        for seed, percent in change.seeds.items()
+                    ],
                 }
                 for name, change in changes.items()
             ],
@@ -221,7 +247,10 @@ def run_comparison(args):
         print(f"{'Workload':<10} {'Time change':>15}")
         for workload, change in changes.items():
             result = " FAIL" if workload in failures else ""
-            print(f"{workload:<10} {change:>+14,.2f}%{result}")
+            print(f"{workload:<10} {change.percent:>+14,.2f}%{result}")
+            for seed, percent in change.seeds.items():
+                if (workload, seed) in failing_seeds:
+                    print(f"  seed {seed}: {percent:+,.2f}% FAIL")
     return 3 if failed else 0
 
 
@@ -235,11 +264,14 @@ def main():
                         help="allow different complete trial counts between recordings")
     parser.add_argument("--max-regression-percent", type=regression_limit,
                         help="fail when any workload slows down by more than this percentage")
+    parser.add_argument("--max-seed-regression-percent", type=regression_limit,
+                        help="fail when any individual seed exceeds this slowdown")
     parser.add_argument("--json", action="store_true",
                         help="write a machine-readable comparison receipt with input hashes")
     args = parser.parse_args()
     if args.compare is None and (
-        args.allow_unequal_samples or args.max_regression_percent is not None or args.json
+        args.allow_unequal_samples or args.max_regression_percent is not None
+        or args.max_seed_regression_percent is not None or args.json
     ):
         parser.error("comparison controls require --compare")
     try:

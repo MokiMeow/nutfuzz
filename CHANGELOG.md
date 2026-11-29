@@ -13,6 +13,7 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   and variability across seeds.
 - Compare independent recorded datasets and gate on a slowdown threshold.
 - Emit versioned JSON comparison receipts with exact input hashes.
+- Gate individual seeds independently of the workload median.
 - Build and test the portable CLI on Windows in CI.
 
 ### Fixed
