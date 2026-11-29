@@ -9,6 +9,8 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Added
 
 - Summarize the checked-in synthetic coverage timings offline.
+- Audit paired recorder measurements for missing samples and report slowdowns
+  and variability across seeds.
 - Build and test the portable CLI on Windows in CI.
 
 ### Fixed

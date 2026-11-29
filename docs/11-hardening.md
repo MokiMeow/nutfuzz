@@ -135,3 +135,18 @@ Run `python scripts/summarize-coverage.py` to rebuild the recorder table from
 the checked-in CSV with Python 3. Each row shows the paired sample count,
 median times, and dense median divided by adaptive median. The command only
 reads recorded timings and runs without Cargo or network access.
+
+Add `--paired` to see where an aggregate speedup hides individual slowdowns.
+The audit compares dense and adaptive timings within each recorded trial.
+It reports how many trials the adaptive recorder won, tied or lost. It also
+reports the median of the per-seed median timing ratios, giving each seed
+equal weight, and the [median absolute deviation](https://itl.nist.gov/div898/software/dataplot/refman2/auxillar/mad.htm)
+across those seed medians. These statistics describe the recorded samples.
+The audit requires the same seeds and complete zero-indexed trial IDs in
+every workload, and checks that run counts and trace dimensions remain
+consistent within a workload and seed.
+
+In the checked-in dense workload, nine of 15 adaptive trials were slower.
+The seed-weighted median ratio is 0.99x, while dividing the two pooled medians
+gives 1.09x. The paired audit shows that the pooled medians alone overstate
+the advantage on dense input.

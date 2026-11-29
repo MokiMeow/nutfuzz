@@ -96,4 +96,8 @@ jobs:
       - name: Verify the fixed target has no false positives
         run: cargo +stable test --offline --test finds_bugs reports_nothing_when_there_is_nothing_to_find
       - name: Read the recorded coverage timings
-        run: python scripts/summarize-coverage.py
+        shell: bash
+        run: |
+          python scripts/test_summarize_coverage.py
+          python scripts/summarize-coverage.py
+          python scripts/summarize-coverage.py --paired

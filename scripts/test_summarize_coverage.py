@@ -1,0 +1,73 @@
+import io
+import runpy
+import unittest
+from decimal import Decimal
+from pathlib import Path
+
+
+REPORT = runpy.run_path(str(Path(__file__).with_name("summarize-coverage.py")))
+HEADER = ",".join(REPORT["FIELDS"])
+
+
+class Fixture:
+    def __init__(self, *rows):
+        self.content = "\n".join((HEADER, *rows))
+
+    def open(self, **options):
+        return io.StringIO(self.content, newline=options["newline"])
+
+
+class CoverageReportTests(unittest.TestCase):
+    def test_checked_in_data_has_complete_pairs(self):
+        timings = REPORT["read_timings"](REPORT["RESULTS"])
+        audit = REPORT["summarize_pairs"](timings)
+        self.assertEqual(set(audit), {"dense", "empty", "loop", "medium", "short"})
+        self.assertTrue(all(row.pairs == 15 and row.seeds == 3 for row in audit.values()))
+        self.assertGreater(audit["dense"].slower, 0)
+
+    def test_pairing_and_seed_weighting(self):
+        fixture = Fixture(
+            "dense,42,12,11,100,0,2,1",
+            "dense,42,12,11,100,1,20,5",
+            "dense,42,12,11,100,2,15,30",
+            "dense,10,12,9,100,0,1,2",
+            "dense,10,12,9,100,1,2,4",
+            "dense,10,12,9,100,2,1,1",
+        )
+        audit = REPORT["summarize_pairs"](REPORT["read_timings"](fixture))
+        row = audit["dense"]
+        self.assertEqual((row.seeds, row.pairs), (2, 6))
+        self.assertEqual((row.faster, row.tied, row.slower), (2, 1, 3))
+        self.assertEqual(row.median_ratio, Decimal("1.25"))
+        self.assertEqual(row.seed_mad, Decimal("0.75"))
+
+    def test_unequal_sample_sets_fail(self):
+        fixture = Fixture(
+            "dense,42,12,11,100,0,2,1",
+            "dense,42,12,11,100,1,2,1",
+            "dense,10,12,11,100,0,2,1",
+        )
+        timings = REPORT["read_timings"](fixture)
+        with self.assertRaisesRegex(ValueError, "incomplete or unequal sample set"):
+            REPORT["summarize_pairs"](timings)
+
+    def test_different_seed_sets_fail(self):
+        fixture = Fixture(
+            "dense,42,12,11,100,0,2,1",
+            "loop,10,12,11,100,0,2,1",
+        )
+        timings = REPORT["read_timings"](fixture)
+        with self.assertRaisesRegex(ValueError, "seed set differs"):
+            REPORT["summarize_pairs"](timings)
+
+    def test_changed_workload_settings_fail(self):
+        fixture = Fixture(
+            "dense,42,12,11,100,0,2,1",
+            "dense,42,12,11,50,1,2,1",
+        )
+        with self.assertRaisesRegex(ValueError, "workload settings changed"):
+            REPORT["read_timings"](fixture)
+
+
+if __name__ == "__main__":
+    unittest.main()
