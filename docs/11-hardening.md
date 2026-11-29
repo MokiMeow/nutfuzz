@@ -150,3 +150,19 @@ In the checked-in dense workload, nine of 15 adaptive trials were slower.
 The seed-weighted median ratio is 0.99x, while dividing the two pooled medians
 gives 1.09x. The paired audit shows that the pooled medians alone overstate
 the advantage on dense input.
+
+Compare two previously recorded CSVs from comparable benchmark environments
+with an explicit slowdown limit:
+
+```sh
+python scripts/summarize-coverage.py --compare baseline.csv candidate.csv --max-regression-percent 5
+```
+
+The files must contain the same workloads, seeds, trace dimensions and run
+counts. Each file needs a complete trial grid. `--allow-unequal-samples`
+permits different trial counts between files when both grids are complete.
+The comparison treats the recordings as independent. It divides the candidate
+adaptive median by the baseline adaptive median for each seed, takes the median
+of those ratios, then converts it to percentage change. Positive means slower.
+An incompatible recording exits 1. A change above the configured limit in any
+workload exits 3. Without a limit the command reports changes without gating.

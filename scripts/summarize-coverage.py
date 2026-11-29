@@ -6,7 +6,7 @@ import csv
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, DecimalException, InvalidOperation
 from pathlib import Path
 from statistics import median
 
@@ -23,9 +23,14 @@ FIELDS = [
 ]
 
 
+@dataclass
+class TrialGroup:
+    settings: tuple
+    samples: dict
+
+
 def read_timings(source):
-    timings = defaultdict(lambda: defaultdict(dict))
-    settings = {}
+    timings = defaultdict(dict)
     with source.open(encoding="utf-8", newline="") as stream:
         rows = csv.reader(stream, strict=True)
         if next(rows, None) != FIELDS:
@@ -48,13 +53,15 @@ def read_timings(source):
                 or not all(value.is_finite() and value > 0 for value in (dense, adaptive))
             ):
                 raise ValueError(f"line {rows.line_num}: invalid timing row")
-            samples = timings[workload][seed]
-            if sample in samples:
-                raise ValueError(f"line {rows.line_num}: duplicate workload, seed and sample")
             config = (hits, edges, runs)
-            if settings.setdefault((workload, seed), config) != config:
+            group = timings[workload].get(seed)
+            if group is None:
+                group = timings[workload][seed] = TrialGroup(config, {})
+            if sample in group.samples:
+                raise ValueError(f"line {rows.line_num}: duplicate workload, seed and sample")
+            if group.settings != config:
                 raise ValueError(f"line {rows.line_num}: workload settings changed within a seed")
-            samples[sample] = (dense, adaptive)
+            group.samples[sample] = (dense, adaptive)
     if not timings:
         raise ValueError("coverage CSV has no timing samples")
     return timings
@@ -66,7 +73,7 @@ def print_medians(timings):
         f" {'Adaptive ns/cycle':>18} {'Dense/adaptive':>15}"
     )
     for workload, by_seed in sorted(timings.items()):
-        samples = [pair for runs in by_seed.values() for pair in runs.values()]
+        samples = [pair for group in by_seed.values() for pair in group.samples.values()]
         baseline, improved = map(median, zip(*samples))
         print(
             f"{workload:<10} {len(samples):>7} {baseline:>15,.2f} {improved:>18,.2f}"
@@ -85,23 +92,30 @@ class PairedStats:
     seed_mad: Decimal
 
 
-def summarize_pairs(timings):
+def validate_grid(timings):
     first_workload = next(iter(timings.values()))
     expected_seeds = set(first_workload)
-    sample_count = len(next(iter(first_workload.values())))
+    sample_count = len(next(iter(first_workload.values())).samples)
     expected_samples = set(range(sample_count))
-    summary = {}
-
     for workload, by_seed in sorted(timings.items()):
         if set(by_seed) != expected_seeds:
             raise ValueError(f"{workload}: seed set differs from other workloads")
+        for seed, group in sorted(by_seed.items()):
+            if set(group.samples) != expected_samples:
+                raise ValueError(f"{workload}, seed {seed}: incomplete or unequal sample set")
+    return sample_count
+
+
+def summarize_pairs(timings):
+    validate_grid(timings)
+    summary = {}
+
+    for workload, by_seed in sorted(timings.items()):
         ratios_by_seed = []
         faster = tied = slower = 0
-        for seed, samples in sorted(by_seed.items()):
-            if set(samples) != expected_samples:
-                raise ValueError(f"{workload}, seed {seed}: incomplete or unequal sample set")
+        for group in by_seed.values():
             ratios = []
-            for dense, adaptive in samples.values():
+            for dense, adaptive in group.samples.values():
                 faster += adaptive < dense
                 tied += adaptive == dense
                 slower += adaptive > dense
@@ -128,14 +142,80 @@ def print_audit(summary):
         )
 
 
+def compare_recordings(baseline, candidate, allow_unequal_samples):
+    baseline_count = validate_grid(baseline)
+    candidate_count = validate_grid(candidate)
+    if baseline_count != candidate_count and not allow_unequal_samples:
+        raise ValueError("trial counts differ; use --allow-unequal-samples to compare complete grids")
+    if set(baseline) != set(candidate):
+        raise ValueError("workload sets differ between recordings")
+
+    percentages = {}
+    for workload, old_groups in sorted(baseline.items()):
+        new_groups = candidate[workload]
+        if set(old_groups) != set(new_groups):
+            raise ValueError(f"{workload}: seed sets differ between recordings")
+        ratios = []
+        for seed, old in sorted(old_groups.items()):
+            new = new_groups[seed]
+            if old.settings != new.settings:
+                raise ValueError(f"{workload}, seed {seed}: trace or run settings differ")
+            old_median = median(adaptive for _, adaptive in old.samples.values())
+            new_median = median(adaptive for _, adaptive in new.samples.values())
+            ratios.append(new_median / old_median)
+        percentages[workload] = (median(ratios) - 1) * 100
+    return baseline_count, candidate_count, percentages
+
+
+def regression_limit(text):
+    try:
+        value = Decimal(text)
+    except InvalidOperation as error:
+        raise argparse.ArgumentTypeError("expected a nonnegative percentage") from error
+    if not value.is_finite() or value < 0:
+        raise argparse.ArgumentTypeError("expected a nonnegative percentage")
+    return value
+
+
+def run_comparison(args):
+    baseline_path, candidate_path = args.compare
+    baseline = read_timings(baseline_path)
+    candidate = read_timings(candidate_path)
+    old_count, new_count, changes = compare_recordings(
+        baseline, candidate, args.allow_unequal_samples
+    )
+    print(f"Adaptive recorder change ({old_count} baseline and {new_count} candidate trials per seed)")
+    print(f"{'Workload':<10} {'Time change':>15}")
+    failed = False
+    for workload, change in changes.items():
+        over_limit = args.max_regression_percent is not None and change > args.max_regression_percent
+        failed |= over_limit
+        result = " FAIL" if over_limit else ""
+        print(f"{workload:<10} {change:>+14,.2f}%{result}")
+    return 3 if failed else 0
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--paired", action="store_true", help="audit paired trials by seed")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--paired", action="store_true", help="audit paired trials by seed")
+    mode.add_argument("--compare", type=Path, nargs=2, metavar=("BASELINE", "CANDIDATE"),
+                      help="compare independent recordings of the same workloads")
+    parser.add_argument("--allow-unequal-samples", action="store_true",
+                        help="allow different complete trial counts between recordings")
+    parser.add_argument("--max-regression-percent", type=regression_limit,
+                        help="fail when any workload slows down by more than this percentage")
     args = parser.parse_args()
+    if args.compare is None and (
+        args.allow_unequal_samples or args.max_regression_percent is not None
+    ):
+        parser.error("comparison controls require --compare")
     try:
+        if args.compare is not None:
+            return run_comparison(args)
         timings = read_timings(RESULTS)
         summary = summarize_pairs(timings) if args.paired else None
-    except (OSError, UnicodeError, ValueError, csv.Error) as error:
+    except (OSError, UnicodeError, ValueError, csv.Error, DecimalException) as error:
         print(f"Coverage summary failed: {error}", file=sys.stderr)
         return 1
 

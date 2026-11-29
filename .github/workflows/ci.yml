@@ -101,3 +101,5 @@ jobs:
           python scripts/test_summarize_coverage.py
           python scripts/summarize-coverage.py
           python scripts/summarize-coverage.py --paired
+          recording=bench/results/2026-11-07-coverage.csv
+          python scripts/summarize-coverage.py --compare "$recording" "$recording" --max-regression-percent 0

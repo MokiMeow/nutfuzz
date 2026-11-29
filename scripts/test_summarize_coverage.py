@@ -1,11 +1,15 @@
 import io
 import runpy
+import subprocess
+import sys
+import tempfile
 import unittest
 from decimal import Decimal
 from pathlib import Path
 
 
-REPORT = runpy.run_path(str(Path(__file__).with_name("summarize-coverage.py")))
+SCRIPT = Path(__file__).with_name("summarize-coverage.py")
+REPORT = runpy.run_path(str(SCRIPT))
 HEADER = ",".join(REPORT["FIELDS"])
 
 
@@ -67,6 +71,56 @@ class CoverageReportTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(ValueError, "workload settings changed"):
             REPORT["read_timings"](fixture)
+
+    def test_independent_regression_comparison(self):
+        read = REPORT["read_timings"]
+        compare = REPORT["compare_recordings"]
+        baseline = read(Fixture(
+            "dense,42,12,11,100,0,100,10",
+            "dense,42,12,11,100,1,100,30",
+        ))
+        candidate = read(Fixture(
+            "dense,42,12,11,100,0,100,50",
+            "dense,42,12,11,100,1,100,10",
+        ))
+        self.assertEqual(compare(baseline, candidate, False), (2, 2, {"dense": Decimal(50)}))
+
+    def test_unequal_trials_are_opt_in_and_must_be_complete(self):
+        read = REPORT["read_timings"]
+        compare = REPORT["compare_recordings"]
+        first = "dense,42,12,11,100,0,100,10"
+        baseline = read(Fixture(first))
+        candidate = read(Fixture(first, "dense,42,12,11,100,1,100,20"))
+        with self.assertRaisesRegex(ValueError, "trial counts differ"):
+            compare(baseline, candidate, False)
+        self.assertEqual(compare(baseline, candidate, True), (1, 2, {"dense": Decimal(50)}))
+        incomplete = read(Fixture(first, "dense,42,12,11,100,2,100,20"))
+        with self.assertRaisesRegex(ValueError, "incomplete or unequal sample set"):
+            compare(baseline, incomplete, True)
+
+    def test_comparison_requires_compatible_settings(self):
+        read = REPORT["read_timings"]
+        baseline = read(Fixture("dense,42,12,11,100,0,100,10"))
+        candidate = read(Fixture("dense,42,12,11,50,0,100,10"))
+        with self.assertRaisesRegex(ValueError, "trace or run settings differ"):
+            REPORT["compare_recordings"](baseline, candidate, False)
+
+    def test_gate_exit_codes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory) / "baseline.csv"
+            candidate = Path(directory) / "candidate.csv"
+            with baseline.open("w", encoding="utf-8", newline="") as stream:
+                stream.write(Fixture("dense,42,12,11,100,0,100,10").content)
+            with candidate.open("w", encoding="utf-8", newline="") as stream:
+                stream.write(Fixture("dense,42,12,11,100,0,100,11").content)
+            command = [sys.executable, str(SCRIPT), "--compare", str(baseline), str(candidate)]
+            for limit, status in (("10", 0), ("9", 3)):
+                report = subprocess.run(
+                    [*command, "--max-regression-percent", limit],
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertEqual(report.returncode, status, report.stderr)
+                self.assertIn("+10.00%", report.stdout)
 
 
 if __name__ == "__main__":
