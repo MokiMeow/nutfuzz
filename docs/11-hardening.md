@@ -177,3 +177,23 @@ precision used for the gate. A failed gate still emits the receipt and exits
 change. It can catch a slowdown in one seed even when the workload median
 improves. The JSON receipt includes every seed's result. Either limit can
 fail the run, and both are optional.
+
+To check the benchmark environment under which two recordings were made,
+pass `--manifest baseline.json candidate.json` with `--compare`. Each
+manifest has the following fields:
+
+```json
+{
+  "schema_version": 1,
+  "recording_sha256": "replace with the lowercase SHA-256 of this CSV",
+  "environment": {
+    "host_profile": "dedicated-linux-x86-64-runner",
+    "compiler": "rustc 1.99.1",
+    "benchmark_profile": "coverage-recorder-release-opt-3"
+  }
+}
+```
+
+The tool verifies each digest against the bytes it parses, then requires
+the three environment labels to match. Labels are recorded by the operator
+when collecting data. JSON receipts include the matching environment.

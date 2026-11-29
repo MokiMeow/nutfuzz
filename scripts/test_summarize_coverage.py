@@ -168,6 +168,43 @@ class CoverageReportTests(unittest.TestCase):
             self.assertEqual(failures[0]["seed"], 2)
             self.assertEqual(Decimal(failures[0]["time_change_percent"]), Decimal("200"))
 
+    def test_manifest_comparison_checks_hashes_and_environment(self):
+        with tempfile.TemporaryDirectory() as directory:
+            recording = Path(directory) / "recording.csv"
+            baseline = Path(directory) / "baseline.json"
+            candidate = Path(directory) / "candidate.json"
+            recording.write_bytes((HEADER + "\ndense,42,12,11,100,0,100,10\n").encode())
+            digest = hashlib.sha256(recording.read_bytes()).hexdigest()
+            manifest = {
+                "schema_version": 1,
+                "recording_sha256": digest,
+                "environment": {
+                    "host_profile": "isolated-synthetic-x86-64",
+                    "compiler": "rust-test",
+                    "benchmark_profile": "coverage-recorder",
+                },
+            }
+            baseline.write_text(json.dumps(manifest), encoding="utf-8", newline="")
+            candidate.write_text(json.dumps(manifest), encoding="utf-8", newline="")
+            command = [sys.executable, str(SCRIPT), "--compare", str(recording), str(recording),
+                       "--manifest", str(baseline), str(candidate), "--json"]
+            matched = subprocess.run(command, capture_output=True, text=True, check=False)
+            self.assertEqual(matched.returncode, 0, matched.stderr)
+            self.assertEqual(json.loads(matched.stdout)["environment"], manifest["environment"])
+
+            manifest["environment"]["compiler"] = "different-compiler"
+            candidate.write_text(json.dumps(manifest), encoding="utf-8", newline="")
+            mismatch = subprocess.run(command, capture_output=True, text=True, check=False)
+            self.assertEqual(mismatch.returncode, 1, mismatch.stderr)
+            self.assertIn("manifest environments differ", mismatch.stderr)
+            self.assertEqual(mismatch.stdout, "")
+
+            manifest["recording_sha256"] = "0" * 64
+            candidate.write_text(json.dumps(manifest), encoding="utf-8", newline="")
+            stale = subprocess.run(command, capture_output=True, text=True, check=False)
+            self.assertEqual(stale.returncode, 1, stale.stderr)
+            self.assertIn("candidate manifest SHA-256 does not match", stale.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

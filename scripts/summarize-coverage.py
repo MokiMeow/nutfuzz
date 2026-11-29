@@ -5,6 +5,7 @@ import argparse
 import csv
 import hashlib
 import json
+import re
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
@@ -192,12 +193,49 @@ def regression_limit(text):
     return value
 
 
+def unique_json_object(items):
+    obj = {}
+    for key, value in items:
+        if key in obj:
+            raise ValueError("duplicate manifest field")
+        obj[key] = value
+    return obj
+
+
+def read_manifest(path, role, digest):
+    with path.open(encoding="utf-8") as stream:
+        manifest = json.load(stream, object_pairs_hook=unique_json_object)
+    if (not isinstance(manifest, dict) or type(manifest.get("schema_version")) is not int
+            or manifest["schema_version"] != 1):
+        raise ValueError(f"{role} manifest requires schema_version 1")
+
+    recorded = manifest.get("recording_sha256")
+    if not isinstance(recorded, str) or re.fullmatch("[0-9a-f]{64}", recorded) is None:
+        raise ValueError(f"{role} manifest requires a lowercase SHA-256 digest")
+    if recorded != digest:
+        raise ValueError(f"{role} manifest SHA-256 does not match its recording")
+
+    environment = manifest.get("environment")
+    if (not isinstance(environment, dict)
+            or set(environment) != {"host_profile", "compiler", "benchmark_profile"}
+            or any(not isinstance(value, str) or not value.strip() for value in environment.values())):
+        raise ValueError(f"{role} manifest requires host_profile, compiler, and benchmark_profile")
+    return environment
+
+
 def run_comparison(args):
     baseline_path, candidate_path = args.compare
-    baseline_hash = hashlib.sha256() if args.json else None
-    candidate_hash = hashlib.sha256() if args.json else None
+    hash_inputs = args.json or args.manifest is not None
+    baseline_hash = hashlib.sha256() if hash_inputs else None
+    candidate_hash = hashlib.sha256() if hash_inputs else None
     baseline = read_timings(baseline_path, baseline_hash)
     candidate = read_timings(candidate_path, candidate_hash)
+    environment = None
+    if args.manifest is not None:
+        baseline_manifest, candidate_manifest = args.manifest
+        environment = read_manifest(baseline_manifest, "baseline", baseline_hash.hexdigest())
+        if environment != read_manifest(candidate_manifest, "candidate", candidate_hash.hexdigest()):
+            raise ValueError("manifest environments differ between recordings")
     old_count, new_count, changes = compare_recordings(
         baseline, candidate, args.allow_unequal_samples
     )
@@ -222,6 +260,7 @@ def run_comparison(args):
             "candidate_trials_per_seed": new_count,
             "max_regression_percent": str(limit) if limit is not None else None,
             "max_seed_regression_percent": str(seed_limit) if seed_limit is not None else None,
+            "environment": environment,
             "passed": not failed if limit is not None or seed_limit is not None else None,
             "workloads": [
                 {
@@ -268,10 +307,12 @@ def main():
                         help="fail when any individual seed exceeds this slowdown")
     parser.add_argument("--json", action="store_true",
                         help="write a machine-readable comparison receipt with input hashes")
+    parser.add_argument("--manifest", type=Path, nargs=2, metavar=("BASELINE_JSON", "CANDIDATE_JSON"),
+                        help="require matching recording digests and benchmark environment labels")
     args = parser.parse_args()
     if args.compare is None and (
         args.allow_unequal_samples or args.max_regression_percent is not None
-        or args.max_seed_regression_percent is not None or args.json
+        or args.max_seed_regression_percent is not None or args.json or args.manifest is not None
     ):
         parser.error("comparison controls require --compare")
     try:
