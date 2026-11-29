@@ -167,6 +167,17 @@ class WorkloadChange:
     seeds: dict
 
 
+def adaptive_median(group):
+    # Ordering is exact on finite Decimal inputs. Only the middle values
+    # need rational conversion so an even-sized midpoint stays exact.
+    values = sorted(adaptive for _, adaptive in group.samples.values())
+    middle = len(values) // 2
+    upper = Fraction(values[middle])
+    if len(values) % 2:
+        return upper
+    return (Fraction(values[middle - 1]) + upper) / 2
+
+
 def compare_recordings(baseline, candidate, allow_unequal_samples):
     baseline_count = validate_grid(baseline)
     candidate_count = validate_grid(candidate)
@@ -185,8 +196,8 @@ def compare_recordings(baseline, candidate, allow_unequal_samples):
             new = new_groups[seed]
             if old.settings != new.settings:
                 raise ValueError(f"{workload}, seed {seed}: trace or run settings differ")
-            old_median = median(Fraction(adaptive) for _, adaptive in old.samples.values())
-            new_median = median(Fraction(adaptive) for _, adaptive in new.samples.values())
+            old_median = adaptive_median(old)
+            new_median = adaptive_median(new)
             seed_changes[seed] = (new_median / old_median - 1) * 100
         percentages[workload] = WorkloadChange(median(seed_changes.values()), seed_changes)
     return baseline_count, candidate_count, percentages

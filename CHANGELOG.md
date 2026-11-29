@@ -17,11 +17,14 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Verify optional benchmark-manifest hashes and environment labels before comparing.
 - Build and test the portable CLI on Windows in CI.
 
+### Changed
+
+- Compute exact comparison medians without converting every trial to a fraction.
+
 ### Fixed
 
 - Compare slowdown limits with exact fractions to avoid false failures at equality.
 - Preserve 64-bit seed identifiers in JSON comparison receipts.
-
 - Enforce one deadline over complete forkserver handshakes and request/reply
   exchanges, including partial frames, slow peers, and blocked writes.
 - Discard and reap failed forkserver handshakes before attempting recovery.

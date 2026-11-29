@@ -130,6 +130,19 @@ class CoverageReportTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "invalid timing row"):
             REPORT["read_timings"](fixture)
 
+    def test_even_trial_midpoint_keeps_precision_beyond_decimal_context(self):
+        read = REPORT["read_timings"]
+        baseline = read(Fixture(
+            "dense,0,12,11,100,0,100,1",
+            "dense,0,12,11,100,1,100,1",
+        ))
+        candidate = read(Fixture(
+            "dense,0,12,11,100,0,100,1.00000000000000000000000000003",
+            "dense,0,12,11,100,1,100,1.00000000000000000000000000001",
+        ))
+        _, _, changes = REPORT["compare_recordings"](baseline, candidate, False)
+        self.assertEqual(changes["dense"].percent, Fraction(2, 10**27))
+
     def test_gate_exit_codes(self):
         with tempfile.TemporaryDirectory() as directory:
             baseline = Path(directory) / "baseline.csv"
