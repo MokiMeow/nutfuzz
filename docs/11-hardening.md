@@ -166,3 +166,9 @@ adaptive median by the baseline adaptive median for each seed, takes the median
 of those ratios, then converts it to percentage change. Positive means slower.
 An incompatible recording exits 1. A change above the configured limit in any
 workload exits 3. Without a limit the command reports changes without gating.
+
+Add `--json` to emit a versioned comparison receipt with SHA-256 hashes of
+the exact input CSV bytes, both trial counts, the threshold, and the result
+for each workload. Percentages use decimal strings so consumers retain the
+precision used for the gate. A failed gate still emits the receipt and exits
+3. Without a limit the gate fields are null.

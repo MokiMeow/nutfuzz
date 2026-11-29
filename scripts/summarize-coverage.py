@@ -3,6 +3,8 @@
 
 import argparse
 import csv
+import hashlib
+import json
 import sys
 from collections import defaultdict
 from dataclasses import dataclass
@@ -29,10 +31,17 @@ class TrialGroup:
     samples: dict
 
 
-def read_timings(source):
+def hash_lines(lines, digest):
+    for line in lines:
+        digest.update(line.encode("utf-8"))
+        yield line
+
+
+def read_timings(source, digest=None):
     timings = defaultdict(dict)
     with source.open(encoding="utf-8", newline="") as stream:
-        rows = csv.reader(stream, strict=True)
+        lines = stream if digest is None else hash_lines(stream, digest)
+        rows = csv.reader(lines, strict=True)
         if next(rows, None) != FIELDS:
             raise ValueError("unexpected coverage CSV header")
         for row in rows:
@@ -179,19 +188,40 @@ def regression_limit(text):
 
 def run_comparison(args):
     baseline_path, candidate_path = args.compare
-    baseline = read_timings(baseline_path)
-    candidate = read_timings(candidate_path)
+    baseline_hash = hashlib.sha256() if args.json else None
+    candidate_hash = hashlib.sha256() if args.json else None
+    baseline = read_timings(baseline_path, baseline_hash)
+    candidate = read_timings(candidate_path, candidate_hash)
     old_count, new_count, changes = compare_recordings(
         baseline, candidate, args.allow_unequal_samples
     )
-    print(f"Adaptive recorder change ({old_count} baseline and {new_count} candidate trials per seed)")
-    print(f"{'Workload':<10} {'Time change':>15}")
-    failed = False
-    for workload, change in changes.items():
-        over_limit = args.max_regression_percent is not None and change > args.max_regression_percent
-        failed |= over_limit
-        result = " FAIL" if over_limit else ""
-        print(f"{workload:<10} {change:>+14,.2f}%{result}")
+    limit = args.max_regression_percent
+    failures = {name for name, change in changes.items() if limit is not None and change > limit}
+    failed = bool(failures)
+    if args.json:
+        print(json.dumps({
+            "schema_version": 1,
+            "baseline_sha256": baseline_hash.hexdigest(),
+            "candidate_sha256": candidate_hash.hexdigest(),
+            "baseline_trials_per_seed": old_count,
+            "candidate_trials_per_seed": new_count,
+            "max_regression_percent": str(limit) if limit is not None else None,
+            "passed": not failed if limit is not None else None,
+            "workloads": [
+                {
+                    "name": name,
+                    "time_change_percent": str(change),
+                    "over_limit": name in failures if limit is not None else None,
+                }
+                for name, change in changes.items()
+            ],
+        }, indent=2))
+    else:
+        print(f"Adaptive recorder change ({old_count} baseline and {new_count} candidate trials per seed)")
+        print(f"{'Workload':<10} {'Time change':>15}")
+        for workload, change in changes.items():
+            result = " FAIL" if workload in failures else ""
+            print(f"{workload:<10} {change:>+14,.2f}%{result}")
     return 3 if failed else 0
 
 
@@ -205,9 +235,11 @@ def main():
                         help="allow different complete trial counts between recordings")
     parser.add_argument("--max-regression-percent", type=regression_limit,
                         help="fail when any workload slows down by more than this percentage")
+    parser.add_argument("--json", action="store_true",
+                        help="write a machine-readable comparison receipt with input hashes")
     args = parser.parse_args()
     if args.compare is None and (
-        args.allow_unequal_samples or args.max_regression_percent is not None
+        args.allow_unequal_samples or args.max_regression_percent is not None or args.json
     ):
         parser.error("comparison controls require --compare")
     try:

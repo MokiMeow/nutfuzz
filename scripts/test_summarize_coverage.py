@@ -1,4 +1,6 @@
+import hashlib
 import io
+import json
 import runpy
 import subprocess
 import sys
@@ -121,6 +123,26 @@ class CoverageReportTests(unittest.TestCase):
                 )
                 self.assertEqual(report.returncode, status, report.stderr)
                 self.assertIn("+10.00%", report.stdout)
+
+    def test_json_receipt_binds_exact_bytes_and_preserves_failed_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            baseline = Path(directory) / "baseline.csv"
+            candidate = Path(directory) / "candidate.csv"
+            baseline.write_bytes((HEADER + "\r\ndense,42,12,11,100,0,100,10\r\n").encode())
+            candidate.write_bytes((HEADER + "\ndense,42,12,11,100,0,100,10.001\n").encode())
+            command = [sys.executable, str(SCRIPT), "--compare", str(baseline), str(candidate),
+                       "--json", "--max-regression-percent", "0.0009"]
+            report = subprocess.run(command, capture_output=True, text=True, check=False)
+            self.assertEqual(report.returncode, 3, report.stderr)
+            receipt = json.loads(report.stdout)
+            self.assertEqual(receipt["schema_version"], 1)
+            self.assertEqual(receipt["baseline_sha256"], hashlib.sha256(baseline.read_bytes()).hexdigest())
+            self.assertEqual(receipt["candidate_sha256"], hashlib.sha256(candidate.read_bytes()).hexdigest())
+            self.assertFalse(receipt["passed"])
+            self.assertEqual(receipt["max_regression_percent"], "0.0009")
+            row, = receipt["workloads"]
+            self.assertEqual(Decimal(row["time_change_percent"]), Decimal("0.01"))
+            self.assertTrue(row["over_limit"])
 
 
 if __name__ == "__main__":
