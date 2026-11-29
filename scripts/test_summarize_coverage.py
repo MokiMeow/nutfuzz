@@ -158,7 +158,7 @@ class CoverageReportTests(unittest.TestCase):
             report = subprocess.run(command, capture_output=True, text=True, check=False)
             self.assertEqual(report.returncode, 3, report.stderr)
             receipt = json.loads(report.stdout)
-            self.assertEqual(receipt["schema_version"], 1)
+            self.assertEqual(receipt["schema_version"], 2)
             self.assertEqual(receipt["baseline_sha256"], hashlib.sha256(baseline.read_bytes()).hexdigest())
             self.assertEqual(receipt["candidate_sha256"], hashlib.sha256(candidate.read_bytes()).hexdigest())
             self.assertFalse(receipt["passed"])
@@ -187,7 +187,7 @@ class CoverageReportTests(unittest.TestCase):
             self.assertEqual(receipt["max_seed_regression_percent"], "50")
             failures = [result for result in row["seeds"] if result["over_limit"]]
             self.assertEqual(len(failures), 1)
-            self.assertEqual(failures[0]["seed"], 2)
+            self.assertEqual(failures[0]["seed"], "2")
             self.assertEqual(Decimal(failures[0]["time_change_percent"]), Decimal("200"))
 
     def test_manifest_comparison_checks_hashes_and_environment(self):
@@ -226,6 +226,23 @@ class CoverageReportTests(unittest.TestCase):
             stale = subprocess.run(command, capture_output=True, text=True, check=False)
             self.assertEqual(stale.returncode, 1, stale.stderr)
             self.assertIn("candidate manifest SHA-256 does not match", stale.stderr)
+
+    def test_receipt_keeps_adjacent_64_bit_seeds_distinct(self):
+        with tempfile.TemporaryDirectory() as directory:
+            recording = Path(directory) / "recording.csv"
+            fixture = Fixture(
+                "dense,9007199254740992,12,11,100,0,100,10",
+                "dense,9007199254740993,12,11,100,0,100,10",
+                "dense,18446744073709551615,12,11,100,0,100,10",
+            )
+            recording.write_bytes(fixture.content.encode("utf-8"))
+            command = [sys.executable, str(SCRIPT), "--compare", str(recording), str(recording), "--json"]
+            report = subprocess.run(command, capture_output=True, text=True, check=True)
+            receipt = json.loads(report.stdout)
+            self.assertEqual(
+                [row["seed"] for row in receipt["workloads"][0]["seeds"]],
+                ["9007199254740992", "9007199254740993", "18446744073709551615"],
+            )
 
 
 if __name__ == "__main__":

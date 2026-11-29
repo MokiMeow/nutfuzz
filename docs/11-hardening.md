@@ -177,6 +177,10 @@ failed gate still emits the receipt and exits 3. Without a limit the gate
 fields are null. Numeric fields accept up to 128 decimal digits and an
 absolute decimal exponent of at most 128.
 
+Comparison receipt version 2 encodes seed identifiers as decimal strings,
+preserving adjacent 64-bit IDs in clients that parse JSON numbers as
+double-precision values. The capture-manifest format still uses version 1.
+
 `--max-seed-regression-percent` adds a separate gate for each seed's median
 change. It can catch a slowdown in one seed even when the workload median
 improves. The JSON receipt includes every seed's result. Either limit can

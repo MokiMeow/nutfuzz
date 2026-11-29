@@ -272,7 +272,7 @@ def run_comparison(args):
     failed = bool(failures or failing_seeds)
     if args.json:
         print(json.dumps({
-            "schema_version": 1,
+            "schema_version": 2,
             "baseline_sha256": baseline_hash.hexdigest(),
             "candidate_sha256": candidate_hash.hexdigest(),
             "baseline_trials_per_seed": old_count,
@@ -289,7 +289,7 @@ def run_comparison(args):
                     "over_limit": name in failures if limit is not None else None,
                     "seeds": [
                         {
-                            "seed": seed,
+                            "seed": str(seed),
                             "time_change_percent": str(display_percent(percent)),
                             "time_change_percent_fraction": exact_percent(percent),
                             "over_limit": (
