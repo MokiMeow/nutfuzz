@@ -130,3 +130,89 @@ Raw samples: [recorder CSV](../bench/results/2026-11-07-coverage.csv) and
 fingerprint hashes the matched CLI edge/corpus summary, finding iteration,
 signature, and rendered original input. It is a comparison record, not a new
 crash identity or a cryptographic guarantee about target behavior.
+
+## Offline timing reports
+
+Run `python scripts/summarize-coverage.py` to rebuild the recorder table from
+the checked-in CSV with Python 3. Each row shows the paired sample count,
+median times, and dense median divided by adaptive median. The command only
+reads recorded timings and runs without Cargo or network access.
+
+Add `--paired` to see where an aggregate speedup hides individual slowdowns.
+The audit compares dense and adaptive timings within each recorded trial.
+It reports how many trials the adaptive recorder won, tied or lost. It also
+reports the median of the per-seed median timing ratios, giving each seed
+equal weight, and the [median absolute deviation](https://itl.nist.gov/div898/software/dataplot/refman2/auxillar/mad.htm)
+across those seed medians. These statistics describe the recorded samples.
+The audit requires the same seeds and complete zero-indexed trial IDs in
+every workload, and checks that run counts and trace dimensions remain
+consistent within a workload and seed.
+
+In the checked-in dense workload, nine of 15 adaptive trials were slower.
+The seed-weighted median ratio is 0.99x, while dividing the two pooled medians
+gives 1.09x. The paired audit shows that the pooled medians alone overstate
+the advantage on dense input.
+
+Compare two previously recorded CSVs from comparable benchmark environments
+with an explicit slowdown limit:
+
+```sh
+python scripts/summarize-coverage.py --compare baseline.csv candidate.csv --max-regression-percent 5
+```
+
+The files must contain the same workloads, seeds, trace dimensions and run
+counts. Each file needs a complete trial grid. `--allow-unequal-samples`
+permits different trial counts between files when both grids are complete.
+Use the following header. The last column records the adaptive recorder's
+timing under its historical name.
+UTF-8 files may include a byte order mark. The receipt hash still includes
+the original mark and line endings.
+
+```csv
+workload,seed,hits,edges,runs,sample,dense_ns_per_run,sparse_ns_per_run
+```
+
+The comparison treats the recordings as independent. It divides the candidate
+adaptive median by the baseline adaptive median for each seed, takes the median
+of those ratios, then converts it to percentage change. Positive means slower.
+An incompatible recording exits 1. A change above the configured limit in any
+workload exits 3. Without a limit the command reports changes without gating.
+
+Add `--json` to emit a versioned comparison receipt with SHA-256 hashes of
+the exact input CSV bytes, both trial counts, the threshold, and the result
+for each workload. Gates compare exact fractions, so a change equal to the
+limit passes even when an intermediate ratio has a repeating decimal.
+The receipt provides a decimal display value and an exact
+`time_change_percent_fraction` string in `numerator/denominator` form. A
+failed gate still emits the receipt and exits 3. Without a limit the gate
+fields are null. Numeric fields accept up to 128 decimal digits and an
+absolute decimal exponent of at most 128.
+
+Comparison receipt version 2 encodes seed identifiers as decimal strings,
+preserving adjacent 64-bit IDs in clients that parse JSON numbers as
+double-precision values. The capture-manifest format still uses version 1.
+
+`--max-seed-regression-percent` adds a separate gate for each seed's median
+change. It can catch a slowdown in one seed even when the workload median
+improves. The JSON receipt includes every seed's result. Either limit can
+fail the run, and both are optional.
+
+To check the benchmark environment under which two recordings were made,
+pass `--manifest baseline.json candidate.json` with `--compare`. Write the
+manifest as UTF-8, with an optional byte order mark, using these fields.
+
+```json
+{
+  "schema_version": 1,
+  "recording_sha256": "replace with the lowercase SHA-256 of this CSV",
+  "environment": {
+    "host_profile": "dedicated-linux-x86-64-runner",
+    "compiler": "rustc 1.99.1",
+    "benchmark_profile": "coverage-recorder-release-opt-3"
+  }
+}
+```
+
+The tool verifies each digest against the bytes it parses, then requires
+the three environment labels to match. Labels are recorded by the operator
+when collecting data. JSON receipts include the matching environment.

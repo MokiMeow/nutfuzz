@@ -15,7 +15,9 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
 
       - name: Install Rust
         run: |
@@ -79,3 +81,29 @@ jobs:
 
       - name: Optional AFL++ owned-target comparison
         run: ./scripts/benchmark-aflpp.sh
+
+  windows-portability:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      RUSTFLAGS: -Dwarnings
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Build the native CLI
+        run: cargo +stable build --offline --release --bin nutfuzz
+      - name: Check all targets with warnings as errors
+        run: cargo +stable check --offline --all-targets
+      - name: Run portable CLI regressions
+        run: cargo +stable test --offline --test external_cli
+      - name: Verify the fixed target has no false positives
+        run: cargo +stable test --offline --test finds_bugs reports_nothing_when_there_is_nothing_to_find
+      - name: Read the recorded coverage timings
+        shell: bash
+        run: |
+          python scripts/test_summarize_coverage.py
+          python scripts/summarize-coverage.py
+          python scripts/summarize-coverage.py --paired
+          recording=bench/results/2026-11-07-coverage.csv
+          python scripts/summarize-coverage.py --compare "$recording" "$recording" --max-regression-percent 0

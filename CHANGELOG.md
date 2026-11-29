@@ -6,8 +6,27 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Summarize the checked-in synthetic coverage timings offline.
+- Audit paired recorder measurements for missing samples and report slowdowns
+  and variability across seeds.
+- Compare independent recorded datasets and gate on a slowdown threshold.
+- Emit versioned JSON comparison receipts with exact input hashes.
+- Gate individual seeds independently of the workload median.
+- Verify optional benchmark-manifest hashes and environment labels before comparing.
+- Build and test the portable CLI on Windows in CI.
+
+### Changed
+
+- Compute exact comparison medians without converting every trial to a fraction.
+
 ### Fixed
 
+- Compare slowdown limits with exact fractions to avoid false failures at equality.
+- Preserve 64-bit seed identifiers in JSON comparison receipts.
+- Accept the UTF-8 byte order mark in timing CSVs and preserve it in receipt hashes.
+- Accept UTF-8 benchmark manifests saved with a byte order mark.
 - Enforce one deadline over complete forkserver handshakes and request/reply
   exchanges, including partial frames, slow peers, and blocked writes.
 - Discard and reap failed forkserver handshakes before attempting recovery.
