@@ -86,14 +86,19 @@ See [methodology, raw samples, and limitations](docs/11-hardening.md#measurement
 
 ### Offline timing reports
 
-Inspect the checked-in timing capture or compare two compatible recordings
-using Python 3. Both commands read existing files and work offline.
+From the repository root, inspect the checked-in timing capture or try the
+comparison gate by comparing the recording to itself. Both commands read
+existing files offline and use only the Python 3 standard library. On Windows
+use `python` if `python3` is unavailable.
 
 ```sh
-python scripts/summarize-coverage.py --paired
-python scripts/summarize-coverage.py --compare baseline.csv candidate.csv --max-regression-percent 5 --json
+python3 scripts/summarize-coverage.py --paired
+python3 scripts/summarize-coverage.py --compare bench/results/2026-11-07-coverage.csv bench/results/2026-11-07-coverage.csv --max-regression-percent 0 --json
 ```
 
+For two independent compatible recordings, pass the two quoted file paths
+to `--compare` and choose a slowdown limit. The Windows portability job in
+the `build` workflow runs the reporting tests and the same zero-limit gate.
 The [timing report guide](docs/11-hardening.md#offline-timing-reports) covers
 required CSV fields, environment manifests, and gate exit codes.
 
