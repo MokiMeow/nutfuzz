@@ -130,3 +130,8 @@ Raw samples: [recorder CSV](../bench/results/2026-11-07-coverage.csv) and
 fingerprint hashes the matched CLI edge/corpus summary, finding iteration,
 signature, and rendered original input. It is a comparison record, not a new
 crash identity or a cryptographic guarantee about target behavior.
+
+Run `python scripts/summarize-coverage.py` to rebuild the recorder table from
+the checked-in CSV with Python 3. Each row shows the paired sample count,
+median times, and dense median divided by adaptive median. The command only
+reads recorded timings and runs without Cargo or network access.

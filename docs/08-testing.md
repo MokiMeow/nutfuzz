@@ -22,6 +22,11 @@ cargo fmt --all --check
 cargo clippy --all-targets -- -D warnings
 ```
 
+The Windows CI job builds the native CLI and checks all targets offline with
+warnings treated as errors. It runs the portable CLI regressions and the
+fixed-target false-positive check.
+Linux CI also exercises Unix signals, Linux resource limits and the forkserver.
+
 ## Evidence groups
 
 | Group | What it proves |

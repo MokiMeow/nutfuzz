@@ -48,6 +48,7 @@ pub trait Executor {
     fn run(&mut self, input: &[u8]) -> RunResult;
 }
 
+#[cfg(unix)]
 fn signal_name(signal: i32) -> &'static str {
     match signal {
         4 => "SIGILL",
@@ -60,6 +61,7 @@ fn signal_name(signal: i32) -> &'static str {
 }
 
 /// Signals worth triaging as a crash, as opposed to normal shutdown signals.
+#[cfg(unix)]
 fn is_crash_signal(signal: i32) -> bool {
     matches!(signal, 4 | 6 | 7 | 8 | 11)
 }
@@ -264,6 +266,7 @@ fn classify(status: std::process::ExitStatus) -> RunResult {
 #[cfg(test)]
 mod tests {
     use super::{ExternalTarget, RunResult};
+    #[cfg(target_os = "linux")]
     use crate::limits::ResourceLimits;
     use std::time::Duration;
 

@@ -6,6 +6,11 @@ to follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added
+
+- Summarize the checked-in synthetic coverage timings offline.
+- Build and test the portable CLI on Windows in CI.
+
 ### Fixed
 
 - Enforce one deadline over complete forkserver handshakes and request/reply

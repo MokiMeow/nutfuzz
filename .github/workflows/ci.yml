@@ -79,3 +79,21 @@ jobs:
 
       - name: Optional AFL++ owned-target comparison
         run: ./scripts/benchmark-aflpp.sh
+
+  windows-portability:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    env:
+      RUSTFLAGS: -Dwarnings
+    steps:
+      - uses: actions/checkout@v6
+      - name: Build the native CLI
+        run: cargo +stable build --offline --release --bin nutfuzz
+      - name: Check all targets with warnings as errors
+        run: cargo +stable check --offline --all-targets
+      - name: Run portable CLI regressions
+        run: cargo +stable test --offline --test external_cli
+      - name: Verify the fixed target has no false positives
+        run: cargo +stable test --offline --test finds_bugs reports_nothing_when_there_is_nothing_to_find
+      - name: Read the recorded coverage timings
+        run: python scripts/summarize-coverage.py
